@@ -15,7 +15,7 @@ import (
 	"net"
 	_ "net/http/pprof"
 	"os"
-	"strconv"
+	"path/filepath"
 	"strings"
 	sync "sync"
 	"time"
@@ -174,18 +174,16 @@ var (
 
 // StartGrpcServerByMode starts a gRPC server on the specified address with mTLS.
 func StartGrpcServerByMode(listenAddressG string, mode SetupMode, secret string) (*grpc.Server, error) {
-	// Validate the listen address
-	if !strings.Contains(listenAddressG, ":") {
-		return nil, fmt.Errorf("invalid listen address (no port): %s", listenAddressG)
-	}
-	// Convert the port from string to uint16
-	portStr := strings.Split(listenAddressG, ":")[1]
-	port, err := strconv.ParseUint(portStr, 10, 16)
-	if err != nil {
-		return nil, fmt.Errorf("failed to convert port %s to uint16: %v", portStr, err)
-	}
-	if hutils.IsPortInUse(uint16(port)) {
-		return nil, fmt.Errorf("port %s is already in use", portStr)
+	network := "tcp"
+	address := listenAddressG
+	privatePath, private := strings.CutPrefix(address, "unix:")
+	if private {
+		if !filepath.IsAbs(privatePath) {
+			return nil, fmt.Errorf("core socket requires an absolute path")
+		}
+		network, address = "unix", privatePath
+	} else if secret == "" && (mode == SetupMode_GRPC_BACKGROUND_INSECURE || mode == SetupMode_GRPC_NORMAL_INSECURE) {
+		return nil, fmt.Errorf("TCP core control requires authentication")
 	}
 	// Fetch the server private key and public key from the database
 	if _, exists := grpcServer[mode]; exists {
@@ -195,7 +193,12 @@ func StartGrpcServerByMode(listenAddressG string, mode SetupMode, secret string)
 
 	var server *grpc.Server
 	if mode == SetupMode_GRPC_BACKGROUND_INSECURE || mode == SetupMode_GRPC_NORMAL_INSECURE {
-		server = grpc.NewServer(coreRPCAuthOptions(secret)...)
+		if private {
+			// The mobile app sandbox controls both ends of this socket.
+			server = grpc.NewServer()
+		} else {
+			server = grpc.NewServer(coreRPCAuthOptions(secret)...)
+		}
 	} else {
 		table := db.GetTable[hcommon.AppSettings]()
 		Log(LogLevel_DEBUG, LogType_CORE, table)
@@ -236,13 +239,17 @@ func StartGrpcServerByMode(listenAddressG string, mode SetupMode, secret string)
 
 		// Create a new gRPC server with TLS credentials
 		creds := credentials.NewTLS(tlsConfig)
-		server = grpc.NewServer(append(coreRPCAuthOptions(secret), grpc.Creds(creds))...)
+		opts := []grpc.ServerOption{grpc.Creds(creds)}
+		if secret != "" {
+			opts = append(opts, coreRPCAuthOptions(secret)...)
+		}
+		server = grpc.NewServer(opts...)
 	}
 	// Register your gRPC service here
 	RegisterCoreServer(server, &CoreService{})
 	hello.RegisterHelloServer(server, &hello.HelloService{})
 	// Listen on the provided address
-	lis, err := net.Listen("tcp", listenAddressG)
+	lis, err := listenCore(network, address)
 	if err != nil {
 		Log(LogLevel_ERROR, LogType_CORE, fmt.Sprintf("failed to listen on %s: %v\n", listenAddressG, err))
 		server.Stop()

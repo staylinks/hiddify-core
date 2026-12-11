@@ -2,6 +2,7 @@ package hcore
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io/ioutil"
@@ -18,6 +19,19 @@ import (
 
 	"github.com/sagernet/sing-box/option"
 )
+
+// SetupStandalone initializes the CLI control endpoint. Operators using RPC
+// may supply a secret; otherwise it is private to this invocation.
+func SetupStandalone(basePath string) error {
+	secret := os.Getenv("HIDDIFY_CORE_RPC_SECRET")
+	if secret == "" {
+		secret = rand.Text()
+	}
+	return Setup(&SetupRequest{
+		BasePath: basePath, WorkingDir: "./", TempDir: "./tmp",
+		Mode: SetupMode_GRPC_NORMAL_INSECURE, Listen: "127.0.0.1:17078", Secret: secret,
+	}, nil)
+}
 
 func RunStandalone(ctx context.Context, hiddifySettingPath string, configPath string, defaultConfig config.HiddifyOptions) error {
 	fmt.Println("Running in standalone mode")
@@ -176,16 +190,7 @@ func buildStandaloneConfig(ctx context.Context, ropt *config.ReadOptions, hopts 
 
 	fmt.Printf("Open http://localhost:6756/ui/?secret=%s in your browser\n", finalconfig.Experimental.ClashAPI.Secret)
 
-	if err := Setup(
-		&SetupRequest{
-			BasePath:          "./",
-			WorkingDir:        "./",
-			TempDir:           "./tmp",
-			FlutterStatusPort: 0,
-			Debug:             false,
-			Listen:            "127.0.0.1:17078",
-			Mode:              SetupMode_GRPC_NORMAL_INSECURE,
-		}, nil); err != nil {
+	if err := SetupStandalone("./"); err != nil {
 		return "", fmt.Errorf("failed to set up global configuration: %w", err)
 	}
 

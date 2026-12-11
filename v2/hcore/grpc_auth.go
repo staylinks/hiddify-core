@@ -13,14 +13,9 @@ import (
 const coreRPCSecretHeader = "x-hiddify-secret"
 
 func coreRPCAuthOptions(secret string) []grpc.ServerOption {
-	// Mobile/native launchers without a secret keep their existing transport.
-	// The desktop launcher always supplies a per-process secret.
-	if secret == "" {
-		return nil
-	}
 	authorized := func(ctx context.Context) bool {
 		values := metadata.ValueFromIncomingContext(ctx, coreRPCSecretHeader)
-		return len(values) == 1 && subtle.ConstantTimeCompare([]byte(values[0]), []byte(secret)) == 1
+		return secret != "" && len(values) == 1 && subtle.ConstantTimeCompare([]byte(values[0]), []byte(secret)) == 1
 	}
 	return []grpc.ServerOption{
 		grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {

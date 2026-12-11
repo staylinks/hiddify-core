@@ -44,7 +44,7 @@ func TestCoreRPCAuthentication(t *testing.T) {
 		{name: "wrong", serverSecret: "private-key", clientSecrets: []string{"incorrect"}},
 		{name: "empty", serverSecret: "private-key", clientSecrets: []string{""}},
 		{name: "duplicate", serverSecret: "private-key", clientSecrets: []string{"private-key", "other"}},
-		{name: "legacy-mobile-mode", allowed: true},
+		{name: "missing-server-secret"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listener := bufconn.Listen(1024 * 1024)
